@@ -11,7 +11,7 @@ import (
 	"time"
 	"wails-chdman-gui/backend/utility"
 	util "wails-chdman-gui/backend/utility"
-	"wails-chdman-gui/backend/utility/platform"
+	"wails-chdman-gui/backend/utility/process"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -25,6 +25,7 @@ type ChdmanService struct {
 
 var extractingRegexp = regexp.MustCompile(`Extracting,\s*([0-9]+(?:\.[0-9]+)?)%\s*complete`)
 var creatingRegexp = regexp.MustCompile(`Compressing,\s*([0-9]+(?:\.[0-9]+)?)%\s*complete.*\(ratio=([0-9]+(?:\.[0-9]+)?)%\)`)
+var firstDataTrackRegexp = regexp.MustCompile(`TRACK:\d+\s+TYPE:(MODE\d_RAW|MODE\d/\d+)`)
 
 // ServiceShutdown 是 Wails v3 的 service lifecycle hook
 //
@@ -40,7 +41,7 @@ func (service *ChdmanService) ParseFilePath(filepath string) ParseFilePathResult
 }
 
 // 使用 chdman 的 extractcd 指令，將 CHD 檔案解開成 CUE/BIN 檔案
-func (service *ChdmanService) ExtractCD(inputPath string, useDVD bool) (string, error) {
+func (service *ChdmanService) ExtractCD(inputPath string, platform util.PlatformType) (string, error) {
 
 	dir, fileName, _ := util.ParseFilePath(inputPath)
 	_ = service.Cancel()
@@ -53,11 +54,11 @@ func (service *ChdmanService) ExtractCD(inputPath string, useDVD bool) (string, 
 	service.cancel = cancel
 	defer cancel()
 
-	args := utility.ExtractArgs(inputPath, dir, fileName, useDVD)
+	args := utility.ExtractArgs(inputPath, dir, fileName, platform)
 
 	fmt.Print(args)
 
-	command := platform.CmdName()
+	command := process.CmdName()
 	cmd, err := utility.CreateCommandContext(ctx, command, args)
 
 	if err != nil {
@@ -100,7 +101,7 @@ func (service *ChdmanService) ExtractCD(inputPath string, useDVD bool) (string, 
 // 回傳值：
 //   - string：執行成功後的訊息，例如處理耗時
 //   - error：執行過程中發生的錯誤
-func (service *ChdmanService) CreateCD(inputPath string, useDVD bool) (string, error) {
+func (service *ChdmanService) CreateCD(inputPath string, isDVD bool) (string, error) {
 
 	dir, fileName, _ := util.ParseFilePath(inputPath)
 	_ = service.Cancel()
@@ -113,8 +114,8 @@ func (service *ChdmanService) CreateCD(inputPath string, useDVD bool) (string, e
 	service.cancel = cancel
 	defer cancel()
 
-	args := utility.CreateArgs(inputPath, dir, fileName, useDVD)
-	command := platform.CmdName()
+	args := utility.CreateArgs(inputPath, dir, fileName, isDVD)
+	command := process.CmdName()
 	cmd, err := utility.CreateCommandContext(ctx, command, args)
 
 	if err != nil {
@@ -155,6 +156,40 @@ func (service *ChdmanService) CreateCD(inputPath string, useDVD bool) (string, e
 	return message, nil
 }
 
+// DetectPlatform 以 chdman info 的 metadata tag 判斷平台。
+//   - "DVD "           => PS2
+//   - "CHGD" / "CHGT"  => DC
+//   - "CHT2" / "CHTR"  => CD 型，依第一個資料軌的 TYPE 區分 PS / SS
+//
+// 注意：PS 與 SS 共用 CHT2，只能以軌道模式推測：
+// MODE2_RAW 視為 PS，MODE1_RAW 視為 SS，無法保證 100% 準確。
+func (service *ChdmanService) DetectPlatform(chdPath string) (util.PlatformType, error) {
+
+	out, err := exec.Command(process.CmdName(), "info", "-i", chdPath).Output()
+
+	if err != nil {
+		return util.PlatformUnknown, fmt.Errorf("無法讀取 CHD 資訊: %w", err)
+	}
+
+	info := string(out)
+
+	switch {
+	case strings.Contains(info, "Tag='DVD '"):
+		return util.PlatformPS2, nil
+	case strings.Contains(info, "Tag='CHGD'"), strings.Contains(info, "Tag='CHGT'"):
+		return util.PlatformDC, nil
+	case strings.Contains(info, "Tag='CHT2'"), strings.Contains(info, "Tag='CHTR'"):
+		return detectCDPlatform(info), nil
+	}
+	return util.PlatformUnknown, nil
+}
+
+// 判斷是不是DVD
+func (service *ChdmanService) CheckDVD(chdPath string) (bool, error) {
+	platform, err := service.DetectPlatform(chdPath)
+	return platform == util.PlatformPS2, err
+}
+
 // Cancel 供 Wails 前端呼叫，主動停止目前正在執行的 chdman 任務
 func (service *ChdmanService) Cancel() error {
 
@@ -169,23 +204,16 @@ func (service *ChdmanService) Cancel() error {
 	return errors.New("no running compose task")
 }
 
-// 檢查指定的 CHD 檔是否為 DVD-ROM 型 CHD => chdman info -i <chdPath>
-//
-// 參數:
-//   - chdPath: CHD 檔的完整路徑
-//
-// 回傳值：
-//   - true：CHD 的 metadata tag 為 "DVD "，代表 DVD-ROM CHD
-//   - false：不是 DVD 型 CHD，通常可視為 CD 型 CHD
-//   - error：無法執行 chdman、讀取輸出，或 CHD 檔無效
-func (service *ChdmanService) CheckDVD(chdPath string) (bool, error) {
+func detectCDPlatform(info string) util.PlatformType {
 
-	command := platform.CmdName()
-	out, err := exec.Command(command, "info", "-i", chdPath).Output()
-
-	if err != nil {
-		return false, fmt.Errorf("無法讀取 CHD 資訊: %w", err)
+	for _, match := range firstDataTrackRegexp.FindAllStringSubmatch(info, -1) {
+		switch {
+		case strings.HasPrefix(match[1], "MODE2"):
+			return util.PlatformPS
+		case strings.HasPrefix(match[1], "MODE1"):
+			return util.PlatformSS
+		}
 	}
 
-	return strings.Contains(string(out), "Tag='DVD '"), nil
+	return util.PlatformUnknown
 }

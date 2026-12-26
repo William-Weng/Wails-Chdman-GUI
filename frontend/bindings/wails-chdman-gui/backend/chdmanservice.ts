@@ -12,6 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as utility$0 from "./utility/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -22,15 +26,7 @@ export function Cancel(): $CancellablePromise<void> {
 }
 
 /**
- * 檢查指定的 CHD 檔是否為 DVD-ROM 型 CHD => chdman info -i <chdPath>
- * 
- * 參數:
- *   - chdPath: CHD 檔的完整路徑
- * 
- * 回傳值：
- *   - true：CHD 的 metadata tag 為 "DVD "，代表 DVD-ROM CHD
- *   - false：不是 DVD 型 CHD，通常可視為 CD 型 CHD
- *   - error：無法執行 chdman、讀取輸出，或 CHD 檔無效
+ * 判斷是不是DVD
  */
 export function CheckDVD(chdPath: string): $CancellablePromise<boolean> {
     return $Call.ByID(2504921254, chdPath);
@@ -43,15 +39,28 @@ export function CheckDVD(chdPath: string): $CancellablePromise<boolean> {
  *   - string：執行成功後的訊息，例如處理耗時
  *   - error：執行過程中發生的錯誤
  */
-export function CreateCD(inputPath: string, useDVD: boolean): $CancellablePromise<string> {
-    return $Call.ByID(2256728819, inputPath, useDVD);
+export function CreateCD(inputPath: string, isDVD: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2256728819, inputPath, isDVD);
+}
+
+/**
+ * DetectPlatform 以 chdman info 的 metadata tag 判斷平台。
+ *   - "DVD "           => PS2
+ *   - "CHGD" / "CHGT"  => DC
+ *   - "CHT2" / "CHTR"  => CD 型，依第一個資料軌的 TYPE 區分 PS / SS
+ * 
+ * 注意：PS 與 SS 共用 CHT2，只能以軌道模式推測：
+ * MODE2_RAW 視為 PS，MODE1_RAW 視為 SS，無法保證 100% 準確。
+ */
+export function DetectPlatform(chdPath: string): $CancellablePromise<utility$0.PlatformType> {
+    return $Call.ByID(3570175504, chdPath);
 }
 
 /**
  * 使用 chdman 的 extractcd 指令，將 CHD 檔案解開成 CUE/BIN 檔案
  */
-export function ExtractCD(inputPath: string, useDVD: boolean): $CancellablePromise<string> {
-    return $Call.ByID(1939252694, inputPath, useDVD);
+export function ExtractCD(inputPath: string, platform: utility$0.PlatformType): $CancellablePromise<string> {
+    return $Call.ByID(1939252694, inputPath, platform);
 }
 
 /**

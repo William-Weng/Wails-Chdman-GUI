@@ -2,7 +2,7 @@
 
 //go:dev !windows
 
-package platform
+package process
 
 import (
 	"os/exec"

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
-  import { ParseFilePath, CheckDVD, ExtractCD, CreateCD } from "../bindings/wails-chdman-gui/backend/chdmanservice";
+  import { ParseFilePath, DetectPlatform, CheckDVD, ExtractCD, CreateCD } from "../bindings/wails-chdman-gui/backend/chdmanservice";
   import { dialog } from "./utility/dialog";
   import { disableContextMenu, disableCtrlWheel, disableZoomKey } from "./utility/system";
 
@@ -69,9 +69,9 @@
     imageName = "CD.png";
 
     try {
-      const useDVD = await CheckDVD(filePath)
-      if (useDVD) { imageName = "DVD.png"; }
-      const messsage = await ExtractCD(filePath, useDVD);
+      const platform = await DetectPlatform(filePath)
+      imageName = `${platform}.png`;
+      const messsage = await ExtractCD(filePath, platform);
       reset();
       await dialog("info", "還原完成", messsage);
     } catch (err) {

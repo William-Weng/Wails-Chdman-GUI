@@ -200,16 +200,20 @@ func ReadLineEnding(reader *bufio.Reader) (string, error) {
 	}
 }
 
-// 依據輸入映像與是否為 DVD，產生呼叫 chdman 建立 .chd 檔所需的命令列參數
+// CreateArgs 依據平台，產生呼叫 chdman 建立 .chd 檔所需的命令列參數
 //
-// inputPath: 原始映像檔路徑，例如 .cue、.iso 等
+// inputPath: 原始映像檔路徑
+//
+//	PS / SS : .cue（可為多軌 bin）
+//	DC      : .gdi
+//	PS2     : .iso（DVD）
+//
 // dir:       輸出 .chd 檔所在目錄
 // fileName:  輸出檔名，不含副檔名
-// useDVD:    true 表示 DVD 映像；false 表示 CD 映像
-func CreateArgs(inputPath string, dir string, fileName string, useDVD bool) []string {
-
+// platform:  映像所屬平台
+func CreateArgs(inputPath string, dir string, fileName string, isDVD bool) []string {
 	cmd := "createcd"
-	if useDVD {
+	if isDVD {
 		cmd = "createdvd"
 	}
 
@@ -223,7 +227,7 @@ func CreateArgs(inputPath string, dir string, fileName string, useDVD bool) []st
 	}
 }
 
-// ExtractArgs 依據 CHD 的媒體類型，產生呼叫 chdman 還原原始映像所需的命令列參數。
+// ExtractArgs 依據 CHD 的媒體類型，產生呼叫 chdman 還原原始映像所需的命令列參數
 //
 // inputPath: 來源 CHD 檔路徑
 // dir:       還原後檔案的輸出目錄
@@ -238,16 +242,27 @@ func CreateArgs(inputPath string, dir string, fileName string, useDVD bool) []st
 // DVD 型 CHD 會還原為：
 //
 //	<dir>/<fileName>.iso
-func ExtractArgs(inputPath string, dir string, fileName string, useDVD bool) []string {
+//
+// ExtractArgs 依據平台，產生呼叫 chdman 還原原始映像所需的命令列參數。
+//
+// inputPath: 來源 CHD 檔路徑
+// dir:       還原後檔案的輸出目錄
+// fileName:  輸出檔名，不含副檔名
+// platform:  CHD 對應的平台（由 DetectPlatform 取得）
+//
+// 各平台還原結果：
+//
+//	PS / SS : <dir>/<fileName>.cue + <dir>/<fileName>.bin
+//	DC      : <dir>/<fileName>.gdi + 多個軌道檔（由 chdman 依檔名自動產生）
+//	PS2     : <dir>/<fileName>.iso
+func ExtractArgs(inputPath string, dir string, fileName string, platform PlatformType) []string {
 
-	outputPath := filepath.Join(dir, fileName+".cue")
-	if useDVD {
-		outputPath = filepath.Join(dir, fileName+".iso")
+	switch platform {
+	case PlatformPS2:
+		return []string{"extractdvd", "-f", "-i", inputPath, "-o", filepath.Join(dir, fileName+".iso")}
+	case PlatformDC:
+		return []string{"extractcd", "-f", "-i", inputPath, "-o", filepath.Join(dir, fileName+".gdi")}
+	default:
+		return []string{"extractcd", "-f", "-i", inputPath, "-o", filepath.Join(dir, fileName+".cue"), "-ob", filepath.Join(dir, fileName+".bin")}
 	}
-
-	if useDVD {
-		return []string{"extractdvd", "-f", "-i", inputPath, "-o", outputPath}
-	}
-
-	return []string{"extractcd", "-f", "-i", inputPath, "-o", outputPath, "-ob", filepath.Join(dir, fileName+".bin")}
 }
