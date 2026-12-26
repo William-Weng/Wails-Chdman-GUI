@@ -13,7 +13,7 @@
 
 > 本工具本身不包含 `chdman`。執行轉檔前，請先在系統中安裝 `chdman`，並確保它可從終端機的 `PATH` 找到。
 
-https://github.com/user-attachments/assets/4ee7077b-1c13-4196-a922-61819863f3f8
+https://github.com/user-attachments/assets/3606a014-ad6e-4ae9-801b-0f12a5f41b1a
 
 ## 功能
 
